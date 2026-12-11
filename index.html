@@ -626,6 +626,8 @@
       <div class="legend-item" id="legend-heart-2"><span class="swatch" style="background:#df8084;"></span><span>左心房/左心室</span></div>
       <div class="legend-item"><span class="swatch" style="background:#ebae89;"></span>房间隔 (IAS)</div>
       <div class="legend-item"><span class="swatch" style="background:#dc6b59;"></span>室间隔 (IVS)</div>
+      <div class="legend-item"><span class="swatch" style="background:#ffdc7a;"></span>卵圆孔 (FO)</div>
+      <div class="legend-item"><span class="swatch" style="background:#ffd95e;"></span>血流方向箭头</div>
       <div class="legend-item"><span class="swatch" style="background:#3e7dd4;"></span>正常体静脉</div>
       <div class="legend-item"><span class="swatch" style="background:#28a9ff;box-shadow:0 0 6px #ffd166;"></span>PLSVC（高亮）</div>
       <div class="legend-item"><span class="swatch" style="background:#de4b43;"></span>主动脉及分支</div>
@@ -1270,6 +1272,98 @@
     return createMesh(positions, normals, indices);
   }
 
+  function buildOvalTorusRing(center, U0, V0, N0, radU, radV, minorR, majorSegs = 32, minorSegs = 14) {
+    const N = V3.norm(N0);
+    const V = V3.norm(V0);
+    let U = V3.norm(U0);
+    if (V3.dot(V3.cross(U, V), N) < 0) U = V3.scale(U, -1);
+
+    const positions = [];
+    const indices = [];
+    for (let i = 0; i <= majorSegs; i++) {
+      const phi = (i / majorSegs) * Math.PI * 2;
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      const ringC = [
+        center[0] + radU * cp * U[0] + radV * sp * V[0],
+        center[1] + radU * cp * U[1] + radV * sp * V[1],
+        center[2] + radU * cp * U[2] + radV * sp * V[2]
+      ];
+      const outPlane = V3.norm([
+        (cp / radU) * U[0] + (sp / radV) * V[0],
+        (cp / radU) * U[1] + (sp / radV) * V[1],
+        (cp / radU) * U[2] + (sp / radV) * V[2]
+      ]);
+      for (let j = 0; j <= minorSegs; j++) {
+        const th = (j / minorSegs) * Math.PI * 2;
+        const ct = Math.cos(th), st = Math.sin(th);
+        positions.push(
+          ringC[0] + minorR * (ct * outPlane[0] + st * N[0]),
+          ringC[1] + minorR * (ct * outPlane[1] + st * N[1]),
+          ringC[2] + minorR * (ct * outPlane[2] + st * N[2])
+        );
+      }
+    }
+    const stride = minorSegs + 1;
+    for (let i = 0; i < majorSegs; i++) {
+      for (let j = 0; j < minorSegs; j++) {
+        const a = i * stride + j;
+        const b = a + 1;
+        const c = (i + 1) * stride + j;
+        const d = c + 1;
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
+    }
+    const normals = recomputeSmoothNormals(positions, indices);
+    return createMesh(positions, normals, indices);
+  }
+
+  function buildForamenFlapMesh(center, U0, V0, N0, radU, radV, segU = 22, segV = 14) {
+    const N = V3.norm(N0);
+    const V = V3.norm(V0);
+    let U = V3.norm(U0);
+    if (V3.dot(V3.cross(U, V), N) < 0) U = V3.scale(U, -1);
+
+    const positions = [];
+    const indices = [];
+    for (let iv = 0; iv <= segV; iv++) {
+      const lat = (iv / segV) * Math.PI;
+      const sinL = Math.sin(lat);
+      const cosL = Math.cos(lat);
+      for (let iu = 0; iu <= segU; iu++) {
+        const lon = (iu / segU) * Math.PI * 2;
+        const lx = sinL * Math.cos(lon);
+        const ly = cosL;
+        const lz = sinL * Math.sin(lon);
+
+        const u = lx * radU * 1.10;
+        const v = ly * radV * 1.08;
+        const bow = 0.026 * (1.0 - 0.45 * (lx * lx + ly * ly));
+        const hingeFrac = (ly + 1.0) * 0.5;
+        const nOff = 0.042 + lz * 0.015 + bow + hingeFrac * 0.068;
+
+        positions.push(
+          center[0] + u * U[0] + v * V[0] + nOff * N[0],
+          center[1] + u * U[1] + v * V[1] + nOff * N[1],
+          center[2] + u * U[2] + v * V[2] + nOff * N[2]
+        );
+      }
+    }
+    const stride = segU + 1;
+    for (let iv = 0; iv < segV; iv++) {
+      for (let iu = 0; iu < segU; iu++) {
+        const a = iv * stride + iu;
+        const b = (iv + 1) * stride + iu;
+        const c = a + 1;
+        const d = b + 1;
+        indices.push(a, c, b);
+        indices.push(c, d, b);
+      }
+    }
+    const normals = recomputeSmoothNormals(positions, indices);
+    return createMesh(positions, normals, indices);
+  }
+
   function buildUnitSphere(segU = 14, segV = 10) {
     return buildSculptedSphere(1, 1, 1, [0, 0, 0], null, segU, segV);
   }
@@ -1464,16 +1558,41 @@
     return gradFromSDF((a, b, c) => evalHeartSDF(a, b, c).d, x, y, z);
   }
 
+  // Exact Atrial Septum local orthonormal basis (FO_N_LA points RA -> LA)
+  function evalSeptumPlane(x, y, z) {
+    const h = evalHeartSDF(x, y, z);
+    return h.dRA - h.dLA;
+  }
+  const FO_POS = (function () {
+    let x = -0.42, y = 0.12, z = -0.28;
+    for (let it = 0; it < 5; it++) {
+      const f = evalSeptumPlane(x, y, z);
+      const g = gradFromSDF(evalSeptumPlane, x, y, z);
+      const step = Math.max(-0.15, Math.min(0.15, f));
+      x -= g[0] * step;
+      y -= g[1] * step;
+      z -= g[2] * step;
+    }
+    return [x, y, z];
+  })();
+  const FO_N_LA = gradFromSDF(evalSeptumPlane, FO_POS[0], FO_POS[1], FO_POS[2]);
+  const FO_V = V3.norm(V3.sub([0, 1, 0], V3.scale(FO_N_LA, FO_N_LA[1])));
+  const FO_U = V3.norm(V3.cross(FO_V, FO_N_LA));
+
   function evalIASSDF(px, py, pz) {
     const h = evalHeartSDF(px, py, pz);
-    // Subtle Fossa Ovalis (卵圆窝) thinning near septum center
-    const foDist = Math.hypot(px + 0.42, py - 0.06, pz + 0.28);
-    const foThin = 0.016 * Math.exp(-foDist * foDist / 0.045);
-    const dSheet = Math.abs(h.dRA - h.dLA) - (0.064 - foThin);
+    const dSheet = Math.abs(h.dRA - h.dLA) - 0.064;
     const dInset = h.d + 0.048; // strictly inside heart wall
     const dAtrDom = smin(h.dRA, h.dLA, 0.08) - smin(h.dLV, h.dRV, 0.08) - 0.06;
     const dAortaClear = -sdCapsule(px, py, pz, 0.02, 0.05, 0.02, -0.22, 0.78, 0.24, 0.31);
-    return smax(smax(smax(dSheet, dInset, 0.035), dAtrDom, 0.06), dAortaClear, 0.04);
+    const dBase = smax(smax(smax(dSheet, dInset, 0.035), dAtrDom, 0.06), dAortaClear, 0.04);
+
+    // Carve real oval Foramen Ovale aperture right through the septum center
+    const rx = px - FO_POS[0], ry = py - FO_POS[1], rz = pz - FO_POS[2];
+    const du = rx * FO_U[0] + ry * FO_U[1] + rz * FO_U[2];
+    const dv = rx * FO_V[0] + ry * FO_V[1] + rz * FO_V[2];
+    const dHole = (Math.hypot(du / 0.115, dv / 0.145) - 1.0) * 0.125;
+    return smax(dBase, -dHole, 0.022);
   }
 
   function evalIVSSDF(px, py, pz) {
@@ -1758,8 +1877,10 @@
     ias: buildSeptumMesh(
       evalIASSDF,
       { minX: -1.15, maxX: 0.45, minY: -0.68, maxY: 0.88, minZ: -1.08, maxZ: 0.65 },
-      [36, 36, 38]
+      [38, 38, 40]
     ),
+    foramenRim: buildOvalTorusRing(FO_POS, FO_U, FO_V, FO_N_LA, 0.122, 0.152, 0.030),
+    foramenFlap: buildForamenFlapMesh(FO_POS, FO_U, FO_V, FO_N_LA, 0.115, 0.145),
     ivs: buildSeptumMesh(
       evalIVSSDF,
       { minX: -0.78, maxX: 1.32, minY: -1.98, maxY: 0.18, minZ: -0.98, maxZ: 1.18 },
@@ -1929,7 +2050,12 @@
     plsvcToLA: sampleSpline([
       [1.66, 2.65, 0.30], [1.46, 1.88, 0.34], [1.46, 1.38, 0.38], [1.46, 0.88, 0.32],
       [1.42, 0.50, -0.08], [1.20, 0.34, -0.52], [0.90, 0.26, -0.76]
-    ], 14)
+    ], 14),
+    foramenOvale: sampleSpline([
+      V3.add(FO_POS, V3.add(V3.scale(FO_N_LA, -0.32), V3.scale(FO_V, -0.07))),
+      V3.add(FO_POS, V3.scale(FO_V, 0.01)),
+      V3.add(FO_POS, V3.add(V3.scale(FO_N_LA, 0.34), V3.scale(FO_V, 0.08)))
+    ], 12)
   };
 
   function evalPolyline(pts, t) {
@@ -2106,10 +2232,19 @@
       id: "ias",
       title: "房间隔 (IAS)",
       shortTitle: "房间隔",
-      pos: [-0.42, 0.08, -0.28],
+      pos: V3.add(FO_POS, V3.scale(FO_V, 0.25)),
       internal: true,
       modes: ["double", "normal", "isolated", "la"],
-      desc: "分隔右心房与左心房的纤维肌性隔膜，中部略薄处为卵圆窝（Fossa Ovalis）。PLSVC 常合并房间隔缺损或无顶冠状静脉窦导致房水平分流（开启透视 X-Ray 可见）。"
+      desc: "分隔右心房与左心房的纤维肌性隔膜，中部为卵圆孔/卵圆窝。PLSVC 常合并房间隔缺损或无顶冠状静脉窦导致房水平分流（开启透视 X-Ray 可见）。"
+    },
+    {
+      id: "fo",
+      title: "卵圆孔 (FO)",
+      shortTitle: "卵圆孔",
+      pos: FO_POS.slice(),
+      internal: true,
+      modes: ["double", "normal", "isolated", "la"],
+      desc: "位于房间隔中部的卵圆形活瓣通道（右房侧为继发隔边缘，左房侧为原发隔瓣膜）。胎儿期生理性开放，引导下腔静脉富氧血由右心房定向分流至左心房；出生后大多闭合形成卵圆窝，约 20%–25% 成人可遗留卵圆孔未闭（PFO）。"
     },
     {
       id: "ivs",
@@ -2688,13 +2823,25 @@
       else transChambers.push(pvItem);
     }
 
-    // Internal Atrial & Ventricular Septa (rendered opaque inside heart cavity)
+    // Internal Atrial & Ventricular Septa + Foramen Ovale (rendered opaque inside heart cavity)
     if (state.showSepta) {
       opaque.push({
         mesh: meshes.ias,
         color: state.schematicMode ? [0.88, 0.78, 0.58] : [0.92, 0.70, 0.54],
         spec: 0.34, shininess: 26, emissive: 0.12,
         highlight: hl("ias"), rimBoost: 0.22
+      });
+      opaque.push({
+        mesh: meshes.foramenRim,
+        color: [1.0, 0.86, 0.48],
+        spec: 0.50, shininess: 36, emissive: 0.28,
+        highlight: hl("fo"), rimBoost: 0.25
+      });
+      opaque.push({
+        mesh: meshes.foramenFlap,
+        color: [0.97, 0.82, 0.68],
+        spec: 0.38, shininess: 28, emissive: 0.14,
+        highlight: hl("fo"), rimBoost: 0.22
       });
       opaque.push({
         mesh: meshes.ivs,
@@ -2828,6 +2975,26 @@
 
       // IVC flow
       addFlow(flowSplines.ivc, 2, 0.25, 0.11, 0.29, [0.82, 0.96, 1.0]);
+
+      // Foramen Ovale RA -> LA physiological shunt arrow (when septa visible)
+      if (state.showSepta) {
+        const foProg = (timeSec * 0.26) % 1;
+        const foF = 0.08 + 0.84 * foProg;
+        const foPos = evalPolyline(flowSplines.foramenOvale, foF);
+        const foDir = evalPolylineTangent(flowSplines.foramenOvale, foF);
+        const toCamFo = V3.norm(V3.sub(eyePos, foPos));
+        const perpFo = V3.sub(toCamFo, V3.scale(foDir, V3.dot(toCamFo, foDir)));
+        const outFo = V3.len(perpFo) > 0.05 ? V3.norm(perpFo) : FO_V;
+        opaque.push({
+          mesh: arrowMesh,
+          model: makeArrowTransform(foPos, foDir, outFo, 0.075),
+          color: [1.0, 0.94, 0.62],
+          spec: 0.45,
+          shininess: 32,
+          emissive: 0.68,
+          rimBoost: 0.24
+        });
+      }
 
       if (state.mode === "double") {
         addFlow(flowSplines.rsvc, 3, 0.26, 0.095, 0.23, [0.82, 0.96, 1.0]);
