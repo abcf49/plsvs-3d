@@ -536,9 +536,149 @@
     .view-pills { flex: 1; justify-content: flex-end; }
     .side-panel { max-height: 62dvh; }
   }
+
+  /* Password Access Gate */
+  body.locked > :not(#auth-gate) {
+    display: none !important;
+  }
+  #auth-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: radial-gradient(circle at 50% 45%, var(--bg1) 0%, var(--bg0) 78%);
+  }
+  .auth-card {
+    width: 100%;
+    max-width: 360px;
+    padding: 28px 24px 24px;
+    background: rgba(13, 22, 38, 0.92);
+    border: 1px solid var(--panel-border);
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    text-align: center;
+  }
+  .auth-card.shake {
+    animation: authShake 0.36s ease;
+  }
+  @keyframes authShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-8px); }
+    40% { transform: translateX(8px); }
+    60% { transform: translateX(-5px); }
+    80% { transform: translateX(5px); }
+  }
+  .auth-icon {
+    width: 46px;
+    height: 46px;
+    margin: 0 auto 14px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(37, 99, 235, 0.18);
+    border: 1px solid rgba(96, 165, 250, 0.38);
+    color: #93c5fd;
+  }
+  .auth-card h2 {
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .auth-hint {
+    margin: 0 0 18px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .auth-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  #auth-input {
+    width: 100%;
+    padding: 11px 42px 11px 13px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 178, 220, 0.32);
+    background: rgba(9, 17, 30, 0.85);
+    color: #fff;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    user-select: text;
+    -webkit-user-select: text;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  #auth-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(74, 163, 255, 0.22);
+  }
+  #auth-toggle-vis {
+    position: absolute;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  #auth-toggle-vis:hover {
+    color: #fff;
+    background: rgba(148, 178, 220, 0.14);
+  }
+  #auth-submit {
+    width: 100%;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    border-radius: 10px;
+  }
+  #auth-error {
+    margin-top: 10px;
+    min-height: 20px;
+    font-size: 12.5px;
+    color: var(--danger);
+  }
 </style>
 </head>
-<body>
+<body class="locked">
+<div id="auth-gate">
+  <div class="auth-card" id="auth-card">
+    <div class="auth-icon" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+    </div>
+    <h2>访问验证</h2>
+    <p class="auth-hint">请输入访问密码以查看内容</p>
+    <form id="auth-form" autocomplete="off">
+      <div class="auth-input-wrap">
+        <input type="password" id="auth-input" autocomplete="current-password" placeholder="请输入访问密码" autofocus>
+        <button type="button" id="auth-toggle-vis" aria-label="显示或隐藏密码" title="显示或隐藏密码">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+      <button type="submit" class="btn active" id="auth-submit">验证进入</button>
+      <div id="auth-error" role="alert" aria-live="polite"></div>
+    </form>
+  </div>
+</div>
 <div id="stage">
   <canvas id="glcanvas"></canvas>
   <svg id="leader-svg" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -698,6 +838,143 @@
 (function () {
   "use strict";
 
+  const TARGET_MD5 = "0805dc38012461f3ea73facf8734cc85";
+  const AUTH_STORAGE_KEY = "plsvc_3d_auth_md5";
+
+  function md5(str) {
+    let bytes;
+    if (typeof TextEncoder !== "undefined") {
+      bytes = new TextEncoder().encode(str);
+    } else {
+      const bin = unescape(encodeURIComponent(str));
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    }
+    const len = bytes.length;
+    const bitLen = len * 8;
+    const paddedLen = (((len + 8) >> 6) + 1) << 6;
+    const buf = new Uint8Array(paddedLen);
+    buf.set(bytes);
+    buf[len] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(paddedLen - 8, bitLen >>> 0, true);
+    dv.setUint32(paddedLen - 4, Math.floor(len / 0x20000000) >>> 0, true);
+
+    const S = [
+      7, 12, 17, 22,  7, 12, 17, 22,  7, 12, 17, 22,  7, 12, 17, 22,
+      5,  9, 14, 20,  5,  9, 14, 20,  5,  9, 14, 20,  5,  9, 14, 20,
+      4, 11, 16, 23,  4, 11, 16, 23,  4, 11, 16, 23,  4, 11, 16, 23,
+      6, 10, 15, 21,  6, 10, 15, 21,  6, 10, 15, 21,  6, 10, 15, 21
+    ];
+    const K = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) {
+      K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+    }
+
+    let a0 = 0x67452301;
+    let b0 = 0xefcdab89;
+    let c0 = 0x98badcfe;
+    let d0 = 0x10325476;
+    const M = new Uint32Array(16);
+
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) {
+          F = (B & C) | ((~B) & D);
+          g = i;
+        } else if (i < 32) {
+          F = (D & B) | ((~D) & C);
+          g = (5 * i + 1) & 15;
+        } else if (i < 48) {
+          F = B ^ C ^ D;
+          g = (3 * i + 5) & 15;
+        } else {
+          F = C ^ (B | (~D));
+          g = (7 * i) & 15;
+        }
+        const temp = D;
+        D = C;
+        C = B;
+        const sum = (A + (F >>> 0) + K[i] + M[g]) >>> 0;
+        const rot = ((sum << S[i]) | (sum >>> (32 - S[i]))) >>> 0;
+        B = (B + rot) >>> 0;
+        A = temp;
+      }
+      a0 = (a0 + A) >>> 0;
+      b0 = (b0 + B) >>> 0;
+      c0 = (c0 + C) >>> 0;
+      d0 = (d0 + D) >>> 0;
+    }
+
+    const toHexLE = (v) => {
+      let s = "";
+      for (let i = 0; i < 4; i++) {
+        s += ((v >>> (i * 8)) & 0xff).toString(16).padStart(2, "0");
+      }
+      return s;
+    };
+    return toHexLE(a0) + toHexLE(b0) + toHexLE(c0) + toHexLE(d0);
+  }
+
+  let appInitialized = false;
+  function unlockApp() {
+    document.body.classList.remove("locked");
+    const gate = document.getElementById("auth-gate");
+    if (gate) gate.remove();
+    if (!appInitialized) {
+      appInitialized = true;
+      initApp();
+    }
+  }
+
+  (function setupAuthGate() {
+    let savedHash = null;
+    try {
+      savedHash = sessionStorage.getItem(AUTH_STORAGE_KEY);
+    } catch (_) {}
+    if (savedHash === TARGET_MD5) {
+      unlockApp();
+      return;
+    }
+    const form = document.getElementById("auth-form");
+    const input = document.getElementById("auth-input");
+    const errEl = document.getElementById("auth-error");
+    const card = document.getElementById("auth-card");
+    const toggleBtn = document.getElementById("auth-toggle-vis");
+
+    if (toggleBtn && input) {
+      toggleBtn.addEventListener("click", () => {
+        input.type = input.type === "password" ? "text" : "password";
+        input.focus();
+      });
+    }
+    if (form && input) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const digest = md5(input.value);
+        if (digest === TARGET_MD5) {
+          try {
+            sessionStorage.setItem(AUTH_STORAGE_KEY, TARGET_MD5);
+          } catch (_) {}
+          unlockApp();
+        } else {
+          if (errEl) errEl.textContent = "密码错误，请重新输入";
+          if (card) {
+            card.classList.remove("shake");
+            void card.offsetWidth;
+            card.classList.add("shake");
+          }
+          input.focus();
+          input.select();
+        }
+      });
+    }
+  })();
+
+  function initApp() {
   const canvas = document.getElementById("glcanvas");
   const leaderSvg = document.getElementById("leader-svg");
   const labelsLayer = document.getElementById("labels-layer");
@@ -3415,6 +3692,7 @@
   }
 
   requestAnimationFrame(render);
+  }
 })();
 </script>
 </body>
