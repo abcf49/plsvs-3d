@@ -573,7 +573,8 @@
   <div class="card">
     <div class="section-title">解剖分型切换</div>
     <div class="variant-grid" id="variant-grid">
-      <button class="btn variant-btn active" data-mode="double">双上腔型<span>约 80%–90%</span></button>
+      <button class="btn variant-btn active" data-mode="fetal" style="grid-column:span 2;border-color:rgba(255,209,102,0.55);background:linear-gradient(135deg, rgba(37,99,235,0.42), rgba(217,119,6,0.22));">胎儿超声示意（个人报告）<span>CS 8mm · 卵圆孔 10.2mm · 动脉导管 3mm</span></button>
+      <button class="btn variant-btn" data-mode="double">双上腔型<span>约 80%–90%</span></button>
       <button class="btn variant-btn" data-mode="normal">正常对照<span>左头臂静脉</span></button>
       <button class="btn variant-btn" data-mode="isolated">孤立型<span>RSVC 缺如</span></button>
       <button class="btn variant-btn" data-mode="la">引流左心房<span>右向左分流</span></button>
@@ -633,7 +634,8 @@
       <div class="legend-item"><span class="swatch" style="background:#de4b43;"></span>主动脉及分支</div>
       <div class="legend-item"><span class="swatch" style="background:#7d68c8;"></span>肺动脉干/分支</div>
       <div class="legend-item"><span class="swatch" style="background:#2b86d6;"></span>冠状静脉窦</div>
-      <div class="legend-item"><span class="swatch" style="background:#9d68a8;"></span>左房混合血</div>
+      <div class="legend-item" id="legend-la-mix"><span class="swatch" style="background:#9d68a8;"></span>左房混合血</div>
+      <div class="legend-item" id="legend-shunt" style="display:none;"><span class="swatch" style="background:linear-gradient(135deg,#ff7e5f,#66e6ff);"></span>双向分流 (左→右为主)</div>
     </div>
   </div>
 </aside>
@@ -1318,7 +1320,7 @@
     return createMesh(positions, normals, indices);
   }
 
-  function buildForamenFlapMesh(center, U0, V0, N0, radU, radV, segU = 22, segV = 14) {
+  function buildForamenFlapMesh(center, U0, V0, N0, radU, radV, segU = 22, segV = 14, flapOpen = 0.068) {
     const N = V3.norm(N0);
     const V = V3.norm(V0);
     let U = V3.norm(U0);
@@ -1340,7 +1342,7 @@
         const v = ly * radV * 1.08;
         const bow = 0.026 * (1.0 - 0.45 * (lx * lx + ly * ly));
         const hingeFrac = (ly + 1.0) * 0.5;
-        const nOff = 0.042 + lz * 0.015 + bow + hingeFrac * 0.068;
+        const nOff = 0.042 + lz * 0.015 + bow + hingeFrac * flapOpen;
 
         positions.push(
           center[0] + u * U[0] + v * V[0] + nOff * N[0],
@@ -1479,33 +1481,53 @@
     return (Math.sqrt(Math.max(0.0, x2 * a2 * il2)) + y * rr) * il2 - r1;
   }
 
-  function evalHeartSDF(px, py, pz) {
-    // Left Ventricle (LV): oblique muscular cone + lateral-posterior wall fullness
-    const dLVCone = sdRoundCone(px, py, pz, 0.24, -0.18, -0.20, 1.10, -1.72, 0.50, 0.78, 0.32);
-    const dLVBody = sdEllipsoid(px, py, pz, 0.58, -0.78, -0.06, 0.72, 0.78, 0.66);
+  function evalHeartSDF(px, py, pz, fetal = false) {
+    // Left Ventricle (LV): smaller in fetal mode vs muscular adult cone
+    const dLVCone = fetal
+      ? sdRoundCone(px, py, pz, 0.34, -0.18, -0.22, 1.06, -1.58, 0.44, 0.62, 0.25)
+      : sdRoundCone(px, py, pz, 0.24, -0.18, -0.20, 1.10, -1.72, 0.50, 0.78, 0.32);
+    const dLVBody = fetal
+      ? sdEllipsoid(px, py, pz, 0.64, -0.74, -0.12, 0.56, 0.64, 0.52)
+      : sdEllipsoid(px, py, pz, 0.58, -0.78, -0.06, 0.72, 0.78, 0.66);
     const dLV = smin(dLVCone, dLVBody, 0.25);
 
-    // Right Ventricle (RV): anterior crescentic body + superior conus arteriosus (RVOT)
-    const dRVCone = sdRoundCone(px, py, pz, -0.58, -0.76, 0.36, 0.56, -1.46, 0.62, 0.60, 0.38);
-    const dRVFace = sdEllipsoid(px, py, pz, -0.08, -0.66, 0.52, 0.74, 0.64, 0.54);
-    const dRVOT = sdRoundCone(px, py, pz, -0.12, -0.44, 0.64, 0.04, 0.24, 0.75, 0.48, 0.25);
+    // Right Ventricle (RV): enlarged + widened RVOT in fetal mode
+    const dRVCone = fetal
+      ? sdRoundCone(px, py, pz, -0.66, -0.74, 0.36, 0.64, -1.58, 0.68, 0.74, 0.46)
+      : sdRoundCone(px, py, pz, -0.58, -0.76, 0.36, 0.56, -1.46, 0.62, 0.60, 0.38);
+    const dRVFace = fetal
+      ? sdEllipsoid(px, py, pz, -0.10, -0.64, 0.58, 0.90, 0.78, 0.66)
+      : sdEllipsoid(px, py, pz, -0.08, -0.66, 0.52, 0.74, 0.64, 0.54);
+    const dRVOT = fetal
+      ? sdRoundCone(px, py, pz, -0.14, -0.44, 0.64, 0.02, 0.26, 0.76, 0.55, 0.33)
+      : sdRoundCone(px, py, pz, -0.12, -0.44, 0.64, 0.04, 0.24, 0.75, 0.48, 0.25);
     const dRV = smin(smin(dRVCone, dRVFace, 0.28), dRVOT, 0.20);
 
-    // Right Atrium (RA): integrated right-lateral atrium + SVC/IVC root funnels + triangular RAA
-    const dRABody = sdEllipsoid(px, py, pz, -0.98, -0.06, 0.04, 0.76, 0.80, 0.68);
-    const dRASvc = sdRoundCone(px, py, pz, -1.14, 0.32, 0.14, -1.22, 0.72, 0.22, 0.42, 0.23);
-    const dRAIvc = sdRoundCone(px, py, pz, -1.14, -0.48, -0.08, -1.20, -0.92, -0.22, 0.42, 0.29);
+    // Right Atrium (RA): enlarged in fetal mode
+    const dRABody = fetal
+      ? sdEllipsoid(px, py, pz, -1.08, -0.04, 0.04, 0.94, 0.92, 0.82)
+      : sdEllipsoid(px, py, pz, -0.98, -0.06, 0.04, 0.76, 0.80, 0.68);
+    const dRASvc = fetal
+      ? sdRoundCone(px, py, pz, -1.20, 0.34, 0.14, -1.26, 0.74, 0.22, 0.46, 0.24)
+      : sdRoundCone(px, py, pz, -1.14, 0.32, 0.14, -1.22, 0.72, 0.22, 0.42, 0.23);
+    const dRAIvc = fetal
+      ? sdRoundCone(px, py, pz, -1.20, -0.50, -0.08, -1.22, -0.94, -0.22, 0.46, 0.30)
+      : sdRoundCone(px, py, pz, -1.14, -0.48, -0.08, -1.20, -0.92, -0.22, 0.42, 0.29);
     // Compressed ear-like RAA wrapping anteriorly toward aortic root
     const raaDy = (py - (0.42 + 0.30 * Math.max(0, pz - 0.34))) * 1.38;
     const dRAA = sdRoundCone(px, 0.46 + raaDy * 0.72, pz, -0.94, 0.42, 0.34, -0.46, 0.54, 0.72, 0.32, 0.14);
     const dRA = smin(smin(dRABody, dRASvc, 0.22), smin(dRAIvc, dRAA, 0.22), 0.18);
 
-    // Left Atrium (LA): posterior transverse chamber + 4 PV root flares + scalloped LAA
-    const dLABody = sdEllipsoid(px, py, pz, 0.20, 0.20, -0.58, 0.92, 0.58, 0.54);
-    const pvR1 = sdRoundCone(px, py, pz, -0.48, 0.40, -0.74, -1.12, 0.52, -0.84, 0.26, 0.14);
-    const pvR2 = sdRoundCone(px, py, pz, -0.48, 0.04, -0.76, -1.10, -0.02, -0.86, 0.24, 0.13);
-    const pvL1 = sdRoundCone(px, py, pz, 0.88, 0.40, -0.74, 1.40, 0.50, -0.84, 0.26, 0.14);
-    const pvL2 = sdRoundCone(px, py, pz, 0.88, 0.04, -0.76, 1.36, -0.02, -0.86, 0.24, 0.13);
+    // Left Atrium (LA): smaller in fetal mode + 4 PV root flares + scalloped LAA
+    const dLABody = fetal
+      ? sdEllipsoid(px, py, pz, 0.28, 0.22, -0.60, 0.72, 0.46, 0.44)
+      : sdEllipsoid(px, py, pz, 0.20, 0.20, -0.58, 0.92, 0.58, 0.54);
+    const pvRStartX = fetal ? -0.30 : -0.48;
+    const pvLStartX = fetal ? 0.80 : 0.88;
+    const pvR1 = sdRoundCone(px, py, pz, pvRStartX, 0.40, -0.74, -1.12, 0.52, -0.84, 0.25, 0.14);
+    const pvR2 = sdRoundCone(px, py, pz, pvRStartX, 0.04, -0.76, -1.10, -0.02, -0.86, 0.23, 0.13);
+    const pvL1 = sdRoundCone(px, py, pz, pvLStartX, 0.40, -0.74, 1.40, 0.50, -0.84, 0.25, 0.14);
+    const pvL2 = sdRoundCone(px, py, pz, pvLStartX, 0.04, -0.76, 1.36, -0.02, -0.86, 0.23, 0.13);
     const dLAPVs = Math.min(Math.min(pvR1, pvR2), Math.min(pvL1, pvL2));
     const laa1 = sdRoundCone(px, py, pz, 0.90, 0.36, -0.24, 1.04, 0.40, 0.20, 0.25, 0.19);
     const laa2 = sdRoundCone(px, py, pz, 1.04, 0.40, 0.20, 0.92, 0.32, 0.56, 0.19, 0.12);
@@ -1554,61 +1576,68 @@
     return [gx / l, gy / l, gz / l];
   }
 
-  function gradHeartSDF(x, y, z) {
-    return gradFromSDF((a, b, c) => evalHeartSDF(a, b, c).d, x, y, z);
+  function gradHeartSDF(x, y, z, fetal = false) {
+    return gradFromSDF((a, b, c) => evalHeartSDF(a, b, c, fetal).d, x, y, z);
   }
 
   // Exact Atrial Septum local orthonormal basis (FO_N_LA points RA -> LA)
-  function evalSeptumPlane(x, y, z) {
-    const h = evalHeartSDF(x, y, z);
+  function evalSeptumPlane(x, y, z, fetal = false) {
+    const h = evalHeartSDF(x, y, z, fetal);
     return h.dRA - h.dLA;
   }
-  const FO_POS = (function () {
-    let x = -0.42, y = 0.12, z = -0.28;
+
+  function computeSeptumBasis(fetal = false) {
+    let x = fetal ? -0.32 : -0.42;
+    let y = fetal ? 0.28 : 0.12;
+    let z = fetal ? -0.26 : -0.28;
+    const planeFn = (a, b, c) => evalSeptumPlane(a, b, c, fetal);
     for (let it = 0; it < 5; it++) {
-      const f = evalSeptumPlane(x, y, z);
-      const g = gradFromSDF(evalSeptumPlane, x, y, z);
+      const f = planeFn(x, y, z);
+      const g = gradFromSDF(planeFn, x, y, z);
       const step = Math.max(-0.15, Math.min(0.15, f));
       x -= g[0] * step;
       y -= g[1] * step;
       z -= g[2] * step;
     }
-    return [x, y, z];
-  })();
-  const FO_N_LA = gradFromSDF(evalSeptumPlane, FO_POS[0], FO_POS[1], FO_POS[2]);
-  const FO_V = V3.norm(V3.sub([0, 1, 0], V3.scale(FO_N_LA, FO_N_LA[1])));
-  const FO_U = V3.norm(V3.cross(FO_V, FO_N_LA));
+    const foPos = [x, y, z];
+    const foNLa = gradFromSDF(planeFn, x, y, z);
+    const foV = V3.norm(V3.sub([0, 1, 0], V3.scale(foNLa, foNLa[1])));
+    const foU = V3.norm(V3.cross(foV, foNLa));
+    return { foPos, foNLa, foV, foU };
+  }
 
-  function evalIASSDF(px, py, pz) {
-    const h = evalHeartSDF(px, py, pz);
+  function evalIASSDF(px, py, pz, fetal = false, basis) {
+    const h = evalHeartSDF(px, py, pz, fetal);
     const dSheet = Math.abs(h.dRA - h.dLA) - 0.064;
     const dInset = h.d + 0.048; // strictly inside heart wall
     const dAtrDom = smin(h.dRA, h.dLA, 0.08) - smin(h.dLV, h.dRV, 0.08) - 0.06;
     const dAortaClear = -sdCapsule(px, py, pz, 0.02, 0.05, 0.02, -0.22, 0.78, 0.24, 0.31);
     const dBase = smax(smax(smax(dSheet, dInset, 0.035), dAtrDom, 0.06), dAortaClear, 0.04);
 
-    // Carve real oval Foramen Ovale aperture right through the septum center
-    const rx = px - FO_POS[0], ry = py - FO_POS[1], rz = pz - FO_POS[2];
-    const du = rx * FO_U[0] + ry * FO_U[1] + rz * FO_U[2];
-    const dv = rx * FO_V[0] + ry * FO_V[1] + rz * FO_V[2];
-    const dHole = (Math.hypot(du / 0.115, dv / 0.145) - 1.0) * 0.125;
+    // Carve real oval Foramen Ovale aperture right through the septum (wider in fetal mode: 10.2mm)
+    const rx = px - basis.foPos[0], ry = py - basis.foPos[1], rz = pz - basis.foPos[2];
+    const du = rx * basis.foU[0] + ry * basis.foU[1] + rz * basis.foU[2];
+    const dv = rx * basis.foV[0] + ry * basis.foV[1] + rz * basis.foV[2];
+    const radU = fetal ? 0.160 : 0.115;
+    const radV = fetal ? 0.195 : 0.145;
+    const dHole = (Math.hypot(du / radU, dv / radV) - 1.0) * (fetal ? 0.165 : 0.125);
     return smax(dBase, -dHole, 0.022);
   }
 
-  function evalIVSSDF(px, py, pz) {
-    const h = evalHeartSDF(px, py, pz);
-    const dSheet = Math.abs(h.dLV - h.dRV) - 0.085; // thick curved muscular septum
+  function evalIVSSDF(px, py, pz, fetal = false) {
+    const h = evalHeartSDF(px, py, pz, fetal);
+    const dSheet = Math.abs(h.dLV - h.dRV) - 0.085; // intact thick curved muscular septum
     const dInset = h.d + 0.062; // strictly inside ventricular myocardium
     const dVentDom = smin(h.dLV, h.dRV, 0.08) - smin(h.dRA, h.dLA, 0.08) - 0.04;
     return smax(smax(dSheet, dInset, 0.045), dVentDom, 0.07);
   }
 
-  function projectPointToHeart(p, offset = 0.015) {
+  function projectPointToHeart(p, offset = 0.015, fetal = false) {
     let x = p[0], y = p[1], z = p[2];
     for (let it = 0; it < 6; it++) {
-      const f = evalHeartSDF(x, y, z).d - offset;
+      const f = evalHeartSDF(x, y, z, fetal).d - offset;
       if (Math.abs(f) < 1e-4) break;
-      const g = gradHeartSDF(x, y, z);
+      const g = gradHeartSDF(x, y, z, fetal);
       const step = Math.max(-0.18, Math.min(0.18, f));
       x -= g[0] * step;
       y -= g[1] * step;
@@ -1617,9 +1646,9 @@
     return [x, y, z];
   }
 
-  function projectCurveToHeart(points, offset = 0.015, samplesPerSeg = 14) {
+  function projectCurveToHeart(points, offset = 0.015, samplesPerSeg = 14, fetal = false) {
     const sampled = sampleSpline(points, samplesPerSeg);
-    return sampled.map((pt) => projectPointToHeart(pt, offset));
+    return sampled.map((pt) => projectPointToHeart(pt, offset, fetal));
   }
 
   function extractSurfaceNets(sdfValFn, bounds, dims, smoothAlpha = 0.35) {
@@ -1823,10 +1852,13 @@
     return { positions: smoothed, normals, indices, vCount };
   }
 
-  function buildSurfaceNetsHeart() {
+  function buildSurfaceNetsHeart(fetal = false) {
+    const bounds = fetal
+      ? { minX: -2.42, maxX: 1.85, minY: -2.18, maxY: 1.25, minZ: -1.52, maxZ: 1.62 }
+      : { minX: -2.30, maxX: 1.85, minY: -2.18, maxY: 1.25, minZ: -1.52, maxZ: 1.52 };
     const res = extractSurfaceNets(
-      (x, y, z) => evalHeartSDF(x, y, z).d,
-      { minX: -2.30, maxX: 1.85, minY: -2.18, maxY: 1.25, minZ: -1.52, maxZ: 1.52 },
+      (x, y, z) => evalHeartSDF(x, y, z, fetal).d,
+      bounds,
       [56, 48, 44],
       0.35
     );
@@ -1834,7 +1866,7 @@
     const sulcusArr = new Float32Array(res.vCount);
 
     for (let v = 0; v < res.vCount; v++) {
-      const ev = evalHeartSDF(res.positions[v*3], res.positions[v*3+1], res.positions[v*3+2]);
+      const ev = evalHeartSDF(res.positions[v*3], res.positions[v*3+1], res.positions[v*3+2], fetal);
       const minD = Math.min(ev.dRA, ev.dRV, ev.dLA, ev.dLV);
       const w0 = Math.exp(-9.0 * (ev.dRA - minD));
       const w1 = Math.exp(-9.0 * (ev.dRV - minD));
@@ -1871,57 +1903,85 @@
   const sphereMesh = buildUnitSphere(14, 10);
   const arrowMesh = buildArrowMesh(16);
 
-  const meshes = {
-    // Unified realistic SDF + Surface Nets heart + internal septa
-    heart: buildSurfaceNetsHeart(),
-    ias: buildSeptumMesh(
-      evalIASSDF,
-      { minX: -1.15, maxX: 0.45, minY: -0.68, maxY: 0.88, minZ: -1.08, maxZ: 0.65 },
+  function buildHeartPack(fetal = false) {
+    const basis = computeSeptumBasis(fetal);
+    const radU = fetal ? 0.160 : 0.115;
+    const radV = fetal ? 0.195 : 0.145;
+    const heart = buildSurfaceNetsHeart(fetal);
+    const ias = buildSeptumMesh(
+      (x, y, z) => evalIASSDF(x, y, z, fetal, basis),
+      { minX: -1.18, maxX: 0.48, minY: -0.68, maxY: 0.92, minZ: -1.08, maxZ: 0.65 },
       [38, 38, 40]
-    ),
-    foramenRim: buildOvalTorusRing(FO_POS, FO_U, FO_V, FO_N_LA, 0.122, 0.152, 0.030),
-    foramenFlap: buildForamenFlapMesh(FO_POS, FO_U, FO_V, FO_N_LA, 0.115, 0.145),
-    ivs: buildSeptumMesh(
-      evalIVSSDF,
+    );
+    const foramenRim = buildOvalTorusRing(basis.foPos, basis.foU, basis.foV, basis.foNLa, radU + 0.016, radV + 0.016, fetal ? 0.036 : 0.032);
+    const foramenFlap = buildForamenFlapMesh(basis.foPos, basis.foU, basis.foV, basis.foNLa, radU, radV, 22, 14, fetal ? 0.098 : 0.068);
+    const ivs = buildSeptumMesh(
+      (x, y, z) => evalIVSSDF(x, y, z, fetal),
       { minX: -0.78, maxX: 1.32, minY: -1.98, maxY: 0.18, minZ: -0.98, maxZ: 1.18 },
       [40, 40, 40]
-    ),
+    );
+    const coronaries = {
+      lad: buildTube(
+        projectCurveToHeart([[0.18, 0.04, 0.78], [0.40, -0.46, 0.94], [0.68, -1.04, 0.94], [1.00, -1.62, 0.66]], 0.015, 14, fetal),
+        [0.036, 0.032, 0.026, 0.016], 10, 4, true
+      ),
+      diag1: buildTube(
+        projectCurveToHeart([[0.42, -0.46, 0.92], [0.74, -0.64, 0.80], [1.04, -0.88, 0.48]], 0.014, 14, fetal),
+        [0.024, 0.020, 0.014], 8, 4, true
+      ),
+      diag2: buildTube(
+        projectCurveToHeart([[0.64, -0.96, 0.92], [0.92, -1.16, 0.76], [1.14, -1.38, 0.46]], 0.014, 14, fetal),
+        [0.021, 0.017, 0.012], 8, 4, true
+      ),
+      rca: buildTube(
+        projectCurveToHeart([[-0.38, 0.10, 0.68], [-0.74, -0.42, 0.76], [-0.78, -0.96, 0.62], [-0.56, -1.44, 0.24]], 0.015, 14, fetal),
+        [0.035, 0.030, 0.025, 0.016], 10, 4, true
+      ),
+      rMarginal: buildTube(
+        projectCurveToHeart([[-0.74, -0.78, 0.68], [-0.42, -1.04, 0.88], [-0.04, -1.24, 0.88]], 0.014, 14, fetal),
+        [0.022, 0.018, 0.012], 8, 4, true
+      ),
+      lcx: buildTube(
+        projectCurveToHeart([[0.26, 0.02, 0.72], [0.64, -0.10, 0.56], [0.96, -0.26, 0.22], [1.14, -0.36, -0.28], [1.02, -0.46, -0.78]], 0.015, 14, fetal),
+        [0.028, 0.024, 0.021, 0.018, 0.014], 10, 4, true
+      ),
+      greatCardVein: buildTube(
+        projectCurveToHeart([[0.78, -1.36, 0.80], [0.54, -0.74, 0.94], [0.34, -0.14, 0.78], [0.68, -0.18, 0.56], [0.98, -0.28, 0.20], [1.14, -0.36, -0.28], [0.98, -0.42, -0.94]], 0.016, 14, fetal),
+        [0.018, 0.024, 0.027, 0.028, 0.029, 0.031, 0.032], 10, 4, true
+      )
+    };
+    const foramenSplineRL = sampleSpline([
+      V3.add(basis.foPos, V3.add(V3.scale(basis.foNLa, -0.44), V3.scale(basis.foV, fetal ? -0.070 : -0.05))),
+      V3.add(basis.foPos, V3.scale(basis.foV, fetal ? -0.060 : 0.01)),
+      V3.add(basis.foPos, V3.add(V3.scale(basis.foNLa, 0.44), V3.scale(basis.foV, fetal ? -0.050 : 0.08)))
+    ], 12);
+    const foramenSplineLR = sampleSpline([
+      V3.add(basis.foPos, V3.add(V3.scale(basis.foNLa, 0.44), V3.scale(basis.foV, 0.070))),
+      V3.add(basis.foPos, V3.scale(basis.foV, 0.060)),
+      V3.add(basis.foPos, V3.add(V3.scale(basis.foNLa, -0.44), V3.scale(basis.foV, 0.050)))
+    ], 12);
+    return {
+      heart, ias, foramenRim, foramenFlap, ivs, coronaries,
+      foPos: basis.foPos, foNLa: basis.foNLa, foV: basis.foV, foU: basis.foU,
+      iasAnchor: V3.add(basis.foPos, V3.scale(basis.foV, fetal ? 0.30 : 0.25)),
+      foramenSplineRL,
+      foramenSplineLR
+    };
+  }
 
+  const heartPacks = { std: null, fetal: null };
+  function getHeartPack(isFetal) {
+    const key = isFetal ? "fetal" : "std";
+    if (!heartPacks[key]) heartPacks[key] = buildHeartPack(isFetal);
+    return heartPacks[key];
+  }
+
+  const meshes = {
     // 4 Pulmonary Vein extensions entering posterior LA root flares (clearly posterior to PLSVC)
     pvRSup: buildTube([[-0.98, 0.48, -0.82], [-1.36, 0.56, -0.88], [-1.72, 0.62, -0.92]], [0.15, 0.13, 0.12], 14, 8, true),
     pvRInf: buildTube([[-0.98, 0.00, -0.84], [-1.34, -0.04, -0.90], [-1.68, -0.08, -0.94]], [0.14, 0.12, 0.11], 14, 8, true),
     pvLSup: buildTube([[1.28, 0.48, -0.82], [1.68, 0.54, -0.88], [2.10, 0.58, -0.94]], [0.15, 0.13, 0.12], 14, 8, true),
     pvLInf: buildTube([[1.26, 0.00, -0.84], [1.66, -0.04, -0.90], [2.04, -0.08, -0.94]], [0.14, 0.12, 0.11], 14, 8, true),
-
-    // Surface-Projected Branching Epicardial Coronary Vessels
-    lad: buildTube(
-      projectCurveToHeart([[0.18, 0.04, 0.78], [0.40, -0.46, 0.94], [0.68, -1.04, 0.94], [1.00, -1.62, 0.66]], 0.015),
-      [0.036, 0.032, 0.026, 0.016], 10, 4, true
-    ),
-    diag1: buildTube(
-      projectCurveToHeart([[0.42, -0.46, 0.92], [0.74, -0.64, 0.80], [1.04, -0.88, 0.48]], 0.014),
-      [0.024, 0.020, 0.014], 8, 4, true
-    ),
-    diag2: buildTube(
-      projectCurveToHeart([[0.64, -0.96, 0.92], [0.92, -1.16, 0.76], [1.14, -1.38, 0.46]], 0.014),
-      [0.021, 0.017, 0.012], 8, 4, true
-    ),
-    rca: buildTube(
-      projectCurveToHeart([[-0.38, 0.10, 0.68], [-0.74, -0.42, 0.76], [-0.78, -0.96, 0.62], [-0.56, -1.44, 0.24]], 0.015),
-      [0.035, 0.030, 0.025, 0.016], 10, 4, true
-    ),
-    rMarginal: buildTube(
-      projectCurveToHeart([[-0.74, -0.78, 0.68], [-0.42, -1.04, 0.88], [-0.04, -1.24, 0.88]], 0.014),
-      [0.022, 0.018, 0.012], 8, 4, true
-    ),
-    lcx: buildTube(
-      projectCurveToHeart([[0.26, 0.02, 0.72], [0.64, -0.10, 0.56], [0.96, -0.26, 0.22], [1.14, -0.36, -0.28], [1.02, -0.46, -0.78]], 0.015),
-      [0.028, 0.024, 0.021, 0.018, 0.014], 10, 4, true
-    ),
-    greatCardVein: buildTube(
-      projectCurveToHeart([[0.78, -1.36, 0.80], [0.54, -0.74, 0.94], [0.34, -0.14, 0.78], [0.68, -0.18, 0.56], [0.98, -0.28, 0.20], [1.14, -0.36, -0.28], [0.98, -0.42, -0.94]], 0.016),
-      [0.018, 0.024, 0.027, 0.028, 0.029, 0.031, 0.032], 10, 4, true
-    ),
 
     // Great Arteries
     aortaMain: buildTube(
@@ -1945,6 +2005,32 @@
     paTrunk: buildTube([[0.01, 0.12, 0.75], [0.06, 0.32, 0.73], [0.18, 0.72, 0.54], [0.28, 1.12, 0.16]], [0.27, 0.27, 0.26, 0.25], 22, 12, true),
     paRight: buildTube([[0.26, 1.12, 0.12], [-0.45, 1.10, -0.28], [-1.45, 1.04, -0.42], [-2.15, 0.96, -0.48]], [0.20, 0.19, 0.18, 0.17], 18, 12, true),
     paLeft: buildTube([[0.28, 1.12, 0.16], [0.95, 1.10, -0.10], [1.65, 1.02, -0.42], [2.25, 0.92, -0.64]], [0.20, 0.19, 0.18, 0.17], 18, 12, true),
+
+    // Fetal-Specific Great Arteries: Widened PA, Slightly Slender Ao Arch (3.6/3.8/4.8mm), Patent Ductus Arteriosus (3mm)
+    aortaSlender: buildTube(
+      [
+        [0.02, 0.05, 0.02],
+        [-0.22, 0.78, 0.24],
+        [-0.08, 1.72, 0.08],
+        [0.38, 1.88, -0.28],
+        [0.72, 1.50, -0.80],
+        [0.68, 0.85, -1.35],
+        [0.52, -0.35, -1.56],
+        [0.36, -1.95, -1.55]
+      ],
+      [0.24, 0.23, 0.21, 0.20, 0.21, 0.25, 0.24, 0.23],
+      24, 16, true
+    ),
+    aoBrachioSlender: buildTube([[-0.18, 1.62, 0.10], [-0.36, 2.04, 0.10], [-0.52, 2.38, 0.10]], [0.115, 0.105, 0.095], 16, 10, true),
+    aoCarotidSlender: buildTube([[0.18, 1.84, -0.12], [0.20, 2.18, -0.13], [0.22, 2.50, -0.14]], [0.092, 0.086, 0.080], 16, 10, true),
+    aoSubclavSlender: buildTube([[0.52, 1.76, -0.44], [0.63, 2.10, -0.48], [0.74, 2.42, -0.52]], [0.100, 0.092, 0.084], 16, 10, true),
+    paTrunkWide: buildTube([[0.01, 0.12, 0.75], [0.06, 0.34, 0.72], [0.18, 0.76, 0.50], [0.30, 1.15, 0.12]], [0.36, 0.36, 0.35, 0.33], 22, 12, true),
+    paRightWide: buildTube([[0.28, 1.14, 0.10], [-0.45, 1.10, -0.28], [-1.45, 1.04, -0.42], [-2.15, 0.96, -0.48]], [0.24, 0.23, 0.21, 0.19], 18, 12, true),
+    paLeftWide: buildTube([[0.30, 1.15, 0.12], [0.95, 1.10, -0.10], [1.65, 1.02, -0.42], [2.25, 0.92, -0.64]], [0.24, 0.23, 0.21, 0.19], 18, 12, true),
+    ductusArteriosus: buildTube(
+      [[0.34, 1.15, 0.08], [0.50, 1.28, -0.40], [0.64, 1.29, -0.86], [0.70, 1.18, -1.12]],
+      [0.165, 0.160, 0.160, 0.165], 18, 12, true
+    ),
 
     // Shared Systemic Veins (aligned to unified RA center at x=-1.08)
     ivc: buildTube([[-1.20, -2.42, -0.28], [-1.20, -1.55, -0.24], [-1.18, -0.78, -0.18]], [0.29, 0.29, 0.30], 22, 12, true),
@@ -2051,10 +2137,9 @@
       [1.66, 2.65, 0.30], [1.46, 1.88, 0.34], [1.46, 1.38, 0.38], [1.46, 0.88, 0.32],
       [1.42, 0.50, -0.08], [1.20, 0.34, -0.52], [0.90, 0.26, -0.76]
     ], 14),
-    foramenOvale: sampleSpline([
-      V3.add(FO_POS, V3.add(V3.scale(FO_N_LA, -0.32), V3.scale(FO_V, -0.07))),
-      V3.add(FO_POS, V3.scale(FO_V, 0.01)),
-      V3.add(FO_POS, V3.add(V3.scale(FO_N_LA, 0.34), V3.scale(FO_V, 0.08)))
+    ductus: sampleSpline([
+      [0.18, 0.76, 0.50], [0.34, 1.15, 0.08], [0.50, 1.28, -0.40],
+      [0.64, 1.29, -0.86], [0.70, 1.18, -1.12], [0.64, 0.50, -1.44]
     ], 12)
   };
 
@@ -2077,6 +2162,16 @@
   // 6. Variant Definitions & Annotations Metadata
   // =========================================================================
   const VARIANTS = {
+    fetal: {
+      pathway: "<strong>胎儿超声所见（心脏左位 · 心房正位 · 心室右袢）</strong><br>上/下腔静脉与 <strong>PLSVC → 增宽冠状静脉窦 (8mm)</strong> 汇入增大的右心房；高位偏大<strong>卵圆孔 (10.2mm)</strong> 见左向右为主双向分流；<strong>右室增大 / 左室偏小</strong>，<strong>主肺动脉增宽</strong>经<strong>动脉导管 (3mm)</strong> 衔接稍细但完整的<strong>主动脉弓</strong>（3.6 / 3.8 / 4.8mm）。",
+      clinical: [
+        "<strong>静脉与心房</strong>：上、下腔静脉入右房；冠状静脉窦增宽 <strong>8mm</strong> 探及 PLSVC 汇入；左右肺静脉大部分回流入左房；<strong>右房增大、左房偏小</strong>；<strong>卵圆孔高位偏大（10.2mm）</strong>，可见<strong>左向右为主双向分流</strong>。",
+        "<strong>心室与瓣膜</strong>：<strong>右室增大、左室偏小</strong>；二尖瓣与三尖瓣形态功能正常；<strong>室间隔未见明显断口及分流</strong>，室壁运动良好。",
+        "<strong>大动脉与动脉导管</strong>：<strong>主肺动脉增宽</strong>（左前、出自右室），<strong>主动脉稍细</strong>（右后、出自左室）；<strong>动脉导管内径 3mm</strong>；<strong>主动脉弓完整</strong>（横弓 <strong>3.6mm</strong>、峡部 <strong>3.8mm</strong>、降主动脉 <strong>4.8mm</strong>，流速正常），肺/主动脉瓣启闭良好。",
+        "<strong>心包与心律</strong>：心包未见液性暗区；胎心率 <strong>151次/分</strong>、节律整齐；未见脐带绕颈。",
+        "<span style=\"color:#9eb3cf;\">注：本视图仅据上述超声描述做 3D 空间结构示意，实际临床评估、分型与随访请以专科医生诊断为准。</span>"
+      ]
+    },
     double: {
       pathway: "<strong>双上腔型（约 80%–90%）</strong><br>左颈内/左锁骨下静脉 → <strong>PLSVC</strong> → 显著扩张的冠状静脉窦 → 冠状静脉窦口 → 右心房；右侧头臂静脉正常汇入右上腔静脉（RSVC）。",
       clinical: [
@@ -2118,8 +2213,9 @@
       title: "永存左上腔静脉 (PLSVC)",
       shortTitle: "PLSVC",
       pos: [1.47, 0.84, 0.34],
-      modes: ["double", "isolated", "la"],
+      modes: ["fetal", "double", "isolated", "la"],
       plsvc: true,
+      fetalDesc: "超声探及永存左上腔静脉沿左心缘下行，汇入明显增宽的冠状静脉窦（8mm），最终回流入右心房。",
       desc: "胚胎期左前主静脉近段未退化所致。自左颈内与左锁骨下静脉汇合后，沿主动脉弓与左肺动脉前方、左心耳外后方垂直下行。"
     },
     {
@@ -2135,7 +2231,8 @@
       title: "右上腔静脉 (RSVC)",
       shortTitle: "RSVC",
       pos: [-1.28, 1.24, 0.28],
-      modes: ["double", "normal", "la"],
+      modes: ["fetal", "double", "normal", "la"],
+      fetalDesc: "与下腔静脉一同正常回流入增大的右心房（心脏左位、心房正位）。",
       desc: "由右头臂静脉向下延续，收集右侧（正常时亦含左侧）头颈及上肢静脉血，垂直汇入右心房顶部。"
     },
     {
@@ -2143,7 +2240,7 @@
       title: "左头臂静脉 / 桥静脉",
       shortTitle: "桥静脉",
       pos: [0.00, 1.96, 0.48],
-      modes: ["double", "normal", "isolated"],
+      modes: ["fetal", "double", "normal", "isolated"],
       requiresBridge: true,
       desc: "横跨主动脉弓三大分支前方的吻合支。正常时粗大；双上腔型中常细小或缺如；孤立型时作为右头臂静脉将右侧血流引向左侧。"
     },
@@ -2151,8 +2248,11 @@
       id: "cs",
       title: "冠状静脉窦 (CS)",
       shortTitle: "冠状静脉窦",
+      fetalTitle: "冠状静脉窦增宽 (8mm)",
+      fetalShortTitle: "冠状窦 8mm",
       pos: [0.18, -0.58, -1.02],
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声测及冠状静脉窦增宽至 8mm，探及永存左上腔静脉汇入并经冠状窦口回流入右心房（旋转至后面观或开启透视可见）。",
       desc: "走行于心脏后方左房室沟内。当 PLSVC 经此回流时，其管径呈特征性显著扩张（旋转至后面观或开启透视可清晰观察全貌）。"
     },
     {
@@ -2160,7 +2260,7 @@
       title: "冠状静脉窦口 → 右心房",
       shortTitle: "冠状窦口",
       pos: [-0.96, -0.46, -0.44],
-      modes: ["double", "isolated"],
+      modes: ["fetal", "double", "isolated"],
       desc: "冠状静脉窦在右心房后下壁的开口（位于下腔静脉口与三尖瓣之间），PLSVC 血流经此最终回到右心房。"
     },
     {
@@ -2173,51 +2273,81 @@
       desc: "PLSVC 越过或穿透无顶冠状静脉窦直接开口于左心房后上方，导致体循环未氧合静脉血直接混入左心系统（右向左分流）。"
     },
     {
+      id: "da",
+      title: "动脉导管 (3mm)",
+      shortTitle: "动脉导管 3mm",
+      pos: [0.56, 1.29, -0.62],
+      modes: ["fetal"],
+      desc: "胎儿期连接肺动脉与降主动脉的生理性通道，超声测及内径约 3mm，将增宽主肺动脉的血流引向降主动脉（略高于峡部下方）。"
+    },
+    {
       id: "aorta",
       title: "主动脉弓",
       shortTitle: "主动脉弓",
+      fetalTitle: "主动脉弓稍细 (完整)",
+      fetalShortTitle: "主动脉(稍细)",
       pos: [0.16, 1.85, -0.10],
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "主动脉正位，位于右后、出自左心室，主动脉瓣启闭良好。管径稍细但弓部完整：横弓 3.6mm、峡部 3.8mm、降主动脉 4.8mm，流速正常。",
       desc: "从左心室发出后向上形成弓部并向后下方延续为降主动脉（位于胸椎前方、冠状静脉窦更深后方）。"
     },
     {
       id: "pa",
       title: "肺动脉干 / 左肺动脉",
       shortTitle: "肺动脉",
+      fetalTitle: "主肺动脉增宽",
+      fetalShortTitle: "肺动脉(宽)",
       pos: [0.24, 1.08, 0.26],
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声示主肺动脉增宽，位于左前、出自增大的右心室，肺动脉瓣开放关闭良好，经内径 3mm 的动脉导管衔接降主动脉。",
       desc: "肺动脉干自右心室流出道发出，左肺动脉向左侧后方走行，从 PLSVC 后方穿过。"
     },
     {
       id: "ra",
       title: "右心房 (RA)",
       shortTitle: "右心房",
+      fetalTitle: "右心房增大 (RA)",
+      fetalShortTitle: "右心房(大)",
       pos: [-1.22, -0.08, 0.48],
-      modes: ["double", "normal", "isolated", "la"],
+      fetalPos: [-1.36, -0.04, 0.56],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声示右心房增大，接收上、下腔静脉及增宽的冠状静脉窦（8mm）回流，高位卵圆孔处可见左向右为主的双向分流。",
       desc: "接收上、下腔静脉及冠状静脉窦的静脉回流。在 90% 的 PLSVC 患者中，PLSVC 最终仍汇入右心房。"
     },
     {
       id: "rv",
       title: "右心室 (RV)",
       shortTitle: "右心室",
+      fetalTitle: "右心室增大 (RV)",
+      fetalShortTitle: "右心室(大)",
       pos: [-0.18, -0.78, 1.02],
-      modes: ["double", "normal", "isolated", "la"],
+      fetalPos: [-0.20, -0.78, 1.16],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "心室右袢，超声示右心室增大，三尖瓣形态功能正常，室壁运动良好，向上延续为增宽的主肺动脉。",
       desc: "构成心脏大部分前面观轮廓，向上经动脉圆锥（右室流出道）延续为肺动脉干。"
     },
     {
       id: "lv",
       title: "左心室 (LV)",
       shortTitle: "左心室",
+      fetalTitle: "左心室偏小 (LV)",
+      fetalShortTitle: "左心室(偏小)",
       pos: [0.88, -1.04, 0.72],
-      modes: ["double", "normal", "isolated", "la"],
+      fetalPos: [0.88, -1.00, 0.62],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声示左心室偏小，二尖瓣形态功能正常，室壁运动良好，发出稍细的主动脉（瓣膜开放关闭良好）。",
       desc: "室壁厚实呈圆锥形，向左下前延伸构成心尖，前方与右心室之间为前室间沟（内有前降支与心大静脉）。"
     },
     {
       id: "la",
       title: "左心房 (LA)",
       shortTitle: "左心房",
+      fetalTitle: "左心房偏小 (LA)",
+      fetalShortTitle: "左心房(偏小)",
       pos: [0.28, 0.24, -0.78],
-      modes: ["double", "normal", "isolated", "la"],
+      fetalPos: [0.34, 0.24, -0.78],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声示左心房偏小，左、右肺静脉大部分回流入左房，经高位偏大卵圆孔（10.2mm）存在左向右为主的双向分流。",
       desc: "位于心脏最靠后的心腔，接收四条肺静脉。当 PLSVC 异位引流入左心房时（紫色调示意），会出现右向左分流。"
     },
     {
@@ -2225,34 +2355,41 @@
       title: "左心耳 (LAA)",
       shortTitle: "左心耳",
       pos: [1.02, 0.36, 0.56],
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
       desc: "左心房向前伸出的指状盲端结构，PLSVC 沿左心耳的外后侧下行绕入房室沟。"
     },
     {
       id: "ias",
       title: "房间隔 (IAS)",
       shortTitle: "房间隔",
-      pos: V3.add(FO_POS, V3.scale(FO_V, 0.25)),
+      pos: [0, 0, 0],
       internal: true,
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "分隔右心房与左心房。本例胎儿卵圆孔位置高、偏大（10.2mm），可见左向右为主的双向分流（开启透视 X-Ray 可见）。",
       desc: "分隔右心房与左心房的纤维肌性隔膜，中部为卵圆孔/卵圆窝。PLSVC 常合并房间隔缺损或无顶冠状静脉窦导致房水平分流（开启透视 X-Ray 可见）。"
     },
     {
       id: "fo",
       title: "卵圆孔 (FO)",
       shortTitle: "卵圆孔",
-      pos: FO_POS.slice(),
+      fetalTitle: "卵圆孔高位偏大 (10.2mm)",
+      fetalShortTitle: "卵圆孔 10.2mm",
+      pos: [0, 0, 0],
       internal: true,
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声示卵圆孔位置偏高、径线偏大（10.2mm），可见左向右为主的双向分流（珊瑚橙箭头为左→右主导分流，青蓝箭头为右→左分流；透视 X-Ray 可见）。",
       desc: "位于房间隔中部的卵圆形活瓣通道（右房侧为继发隔边缘，左房侧为原发隔瓣膜）。胎儿期生理性开放，引导下腔静脉富氧血由右心房定向分流至左心房；出生后大多闭合形成卵圆窝，约 20%–25% 成人可遗留卵圆孔未闭（PFO）。"
     },
     {
       id: "ivs",
       title: "室间隔 (IVS)",
       shortTitle: "室间隔",
+      fetalTitle: "室间隔完整 (无断口)",
+      fetalShortTitle: "室间隔完整",
       pos: [0.24, -0.78, 0.28],
       internal: true,
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
+      fetalDesc: "超声示室间隔连续完整，未见明显断口及异常分流，右室增大而左室偏小（开启透视 X-Ray 可清晰观察）。",
       desc: "分隔左心室与右心室的厚实弧形肌性隔膜（上部近主动脉根部为膜部），表面正对前室间沟（开启透视 X-Ray 可清晰观察）。"
     },
     {
@@ -2260,7 +2397,7 @@
       title: "下腔静脉 (IVC)",
       shortTitle: "下腔静脉",
       pos: [-1.20, -1.78, -0.25],
-      modes: ["double", "normal", "isolated", "la"],
+      modes: ["fetal", "double", "normal", "isolated", "la"],
       desc: "收集下半身静脉血，向上注入右心房后下部。"
     }
   ];
@@ -2284,7 +2421,7 @@
   };
 
   const state = {
-    mode: "double",
+    mode: "fetal",
     view: "anterior",
     heartAlpha: 1.0,
     showSepta: true,
@@ -2344,13 +2481,29 @@
     rightPanelEl.classList.add("collapsed");
   }
 
+  function getAnnoText(a) {
+    const isFetal = state.mode === "fetal";
+    return {
+      title: (isFetal && a.fetalTitle) ? a.fetalTitle : a.title,
+      shortTitle: (isFetal && a.fetalShortTitle) ? a.fetalShortTitle : a.shortTitle,
+      desc: (isFetal && a.fetalDesc) ? a.fetalDesc : a.desc
+    };
+  }
+
+  function getAnnoPos(a) {
+    const isFetal = state.mode === "fetal";
+    if (a.id === "fo") return getHeartPack(isFetal).foPos;
+    if (a.id === "ias") return getHeartPack(isFetal).iasAnchor;
+    return (isFetal && a.fetalPos) ? a.fetalPos : a.pos;
+  }
+
   // Create label DOM elements + SVG leader lines once
   const annoEls = new Map();
   for (const a of ANNOTATIONS) {
     const pill = document.createElement("button");
     pill.type = "button";
     pill.className = "anno-pill" + (a.plsvc ? " highlight-plsvc" : "");
-    pill.textContent = a.title;
+    pill.textContent = getAnnoText(a).title;
     pill.addEventListener("mouseenter", () => { state.hoverAnnoId = a.id; });
     pill.addEventListener("mouseleave", () => { if (state.hoverAnnoId === a.id) state.hoverAnnoId = null; });
     pill.addEventListener("click", (e) => {
@@ -2365,8 +2518,9 @@
         syncAnnoClasses();
       }
       if (isMobileLayout()) {
-        document.getElementById("toast-title").textContent = a.title;
-        document.getElementById("toast-desc").textContent = a.desc;
+        const txt = getAnnoText(a);
+        document.getElementById("toast-title").textContent = txt.title;
+        document.getElementById("toast-desc").textContent = txt.desc;
         mobileToastEl.classList.add("visible");
       }
     });
@@ -2387,8 +2541,9 @@
   }
 
   function updateFocusCard(anno) {
-    document.getElementById("focus-title").textContent = anno.title;
-    document.getElementById("focus-desc").textContent = anno.desc;
+    const txt = getAnnoText(anno);
+    document.getElementById("focus-title").textContent = txt.title;
+    document.getElementById("focus-desc").textContent = txt.desc;
   }
 
   function syncAnnoClasses() {
@@ -2409,7 +2564,14 @@
     });
     // Bridge toggle visibility
     const bridgeRow = document.getElementById("bridge-row");
-    bridgeRow.style.display = state.mode === "double" ? "flex" : "none";
+    bridgeRow.style.display = (state.mode === "double" || state.mode === "fetal") ? "flex" : "none";
+    const legMix = document.getElementById("legend-la-mix");
+    const legShunt = document.getElementById("legend-shunt");
+    if (legMix && legShunt) {
+      const isFetal = state.mode === "fetal";
+      legMix.style.display = isFetal ? "none" : "flex";
+      legShunt.style.display = isFetal ? "flex" : "none";
+    }
     document.getElementById("chk-bridge").checked = state.showBridge;
     document.getElementById("chk-septa").checked = state.showSepta;
     document.getElementById("chk-schematic").checked = state.schematicMode;
@@ -2792,6 +2954,9 @@
     const transChambers = [];
     const transVessels = [];
 
+    const isFetal = state.mode === "fetal";
+    const pack = getHeartPack(isFetal);
+
     // Unified Realistic SDF Heart Mesh
     const chamberHL = [
       hl("ra"),
@@ -2800,7 +2965,7 @@
       hl("lv")
     ];
     const heartItem = {
-      mesh: meshes.heart,
+      mesh: pack.heart,
       color: [0.68, 0.24, 0.24],
       alpha: ha,
       spec: 0.44,
@@ -2826,25 +2991,25 @@
     // Internal Atrial & Ventricular Septa + Foramen Ovale (rendered opaque inside heart cavity)
     if (state.showSepta) {
       opaque.push({
-        mesh: meshes.ias,
+        mesh: pack.ias,
         color: state.schematicMode ? [0.88, 0.78, 0.58] : [0.92, 0.70, 0.54],
         spec: 0.34, shininess: 26, emissive: 0.12,
         highlight: hl("ias"), rimBoost: 0.22
       });
       opaque.push({
-        mesh: meshes.foramenRim,
+        mesh: pack.foramenRim,
         color: [1.0, 0.86, 0.48],
         spec: 0.50, shininess: 36, emissive: 0.28,
         highlight: hl("fo"), rimBoost: 0.25
       });
       opaque.push({
-        mesh: meshes.foramenFlap,
+        mesh: pack.foramenFlap,
         color: [0.97, 0.82, 0.68],
         spec: 0.38, shininess: 28, emissive: 0.14,
         highlight: hl("fo"), rimBoost: 0.22
       });
       opaque.push({
-        mesh: meshes.ivs,
+        mesh: pack.ivs,
         color: state.schematicMode ? [0.78, 0.56, 0.76] : [0.86, 0.42, 0.35],
         spec: 0.38, shininess: 30, emissive: 0.10,
         highlight: hl("ivs"), rimBoost: 0.22
@@ -2853,21 +3018,37 @@
 
     // Surface-projected branching epicardial coronary arteries & great cardiac vein
     if (ha >= 0.65) {
-      for (const m of [meshes.lad, meshes.diag1, meshes.diag2, meshes.rca, meshes.rMarginal, meshes.lcx]) {
+      const c = pack.coronaries;
+      for (const m of [c.lad, c.diag1, c.diag2, c.rca, c.rMarginal, c.lcx]) {
         opaque.push({ mesh: m, color: COL.coronary, spec: 0.58, shininess: 50 });
       }
-      opaque.push({ mesh: meshes.greatCardVein, color: COL.cardVein, spec: 0.52, shininess: 44 });
+      opaque.push({ mesh: c.greatCardVein, color: COL.cardVein, spec: 0.52, shininess: 44 });
     }
 
     // Great Arteries
-    opaque.push({ mesh: meshes.aortaMain, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
-    opaque.push({ mesh: meshes.aoBrachio, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
-    opaque.push({ mesh: meshes.aoCarotid, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
-    opaque.push({ mesh: meshes.aoSubclav, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+    if (isFetal) {
+      opaque.push({ mesh: meshes.aortaSlender, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+      opaque.push({ mesh: meshes.aoBrachioSlender, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+      opaque.push({ mesh: meshes.aoCarotidSlender, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+      opaque.push({ mesh: meshes.aoSubclavSlender, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
 
-    opaque.push({ mesh: meshes.paTrunk, color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
-    opaque.push({ mesh: meshes.paRight, color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
-    opaque.push({ mesh: meshes.paLeft,  color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+      opaque.push({ mesh: meshes.paTrunkWide, color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+      opaque.push({ mesh: meshes.paRightWide, color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+      opaque.push({ mesh: meshes.paLeftWide,  color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+      opaque.push({
+        mesh: meshes.ductusArteriosus, color: [0.64, 0.48, 0.94],
+        spec: 0.50, shininess: 44, emissive: 0.14, highlight: hl("da")
+      });
+    } else {
+      opaque.push({ mesh: meshes.aortaMain, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+      opaque.push({ mesh: meshes.aoBrachio, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+      opaque.push({ mesh: meshes.aoCarotid, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+      opaque.push({ mesh: meshes.aoSubclav, color: COL.aorta, spec: 0.52, shininess: 46, highlight: hl("aorta") });
+
+      opaque.push({ mesh: meshes.paTrunk, color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+      opaque.push({ mesh: meshes.paRight, color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+      opaque.push({ mesh: meshes.paLeft,  color: COL.pa, spec: 0.45, shininess: 40, highlight: hl("pa") });
+    }
 
     // Shared Systemic Veins
     opaque.push({ mesh: meshes.ivc,  color: COL.vein, spec: 0.45, shininess: 40, highlight: hl("ivc") });
@@ -2881,19 +3062,19 @@
     opaque.push({ mesh: sphereMesh, model: makeSphereTransform([1.46, 1.88, 0.34], state.mode === "isolated" ? 0.27 : 0.21), color: state.mode === "normal" ? COL.vein : COL.plsvc, spec: 0.55, shininess: 50, emissive: state.mode === "normal" ? 0 : 0.14 });
 
     // Variant-Specific Systemic Veins & Coronary Sinus
-    if (state.mode === "double") {
+    if (state.mode === "double" || state.mode === "fetal") {
       opaque.push({ mesh: meshes.rsvcStd, color: COL.vein, spec: 0.45, shininess: 40, highlight: hl("rsvc") });
       opaque.push({
         mesh: meshes.plsvcDouble, color: COL.plsvc, spec: 0.62, shininess: 56,
         emissive: 0.14, highlight: hl("plsvc"), rimBoost: 0.25
       });
-      opaque.push({ mesh: sphereMesh, model: makeSphereTransform([0.98, -0.42, -0.94], 0.265), color: COL.csDilated, spec: 0.56, shininess: 48, emissive: 0.12 });
+      opaque.push({ mesh: sphereMesh, model: makeSphereTransform([0.98, -0.42, -0.94], isFetal ? 0.31 : 0.265), color: COL.csDilated, spec: 0.56, shininess: 48, emissive: 0.12 });
       transVessels.push({
         mesh: meshes.plsvcDoubleHalo, color: COL.halo, alpha: 0.22,
         spec: 0.15, shininess: 16, emissive: 0.28, rimBoost: 0.4
       });
       opaque.push({
-        mesh: meshes.csDilated, color: COL.csDilated, spec: 0.55, shininess: 48,
+        mesh: isFetal ? meshes.csMarked : meshes.csDilated, color: COL.csDilated, spec: 0.55, shininess: 48,
         emissive: 0.10, highlight: hl("cs")
       });
       opaque.push({
@@ -2976,31 +3157,44 @@
       // IVC flow
       addFlow(flowSplines.ivc, 2, 0.25, 0.11, 0.29, [0.82, 0.96, 1.0]);
 
-      // Foramen Ovale RA -> LA physiological shunt arrow (when septa visible)
+      // Foramen Ovale shunt arrows (bidirectional L->R dominant in fetal mode; physiological RA->LA otherwise)
       if (state.showSepta) {
-        const foProg = (timeSec * 0.26) % 1;
-        const foF = 0.08 + 0.84 * foProg;
-        const foPos = evalPolyline(flowSplines.foramenOvale, foF);
-        const foDir = evalPolylineTangent(flowSplines.foramenOvale, foF);
-        const toCamFo = V3.norm(V3.sub(eyePos, foPos));
-        const perpFo = V3.sub(toCamFo, V3.scale(foDir, V3.dot(toCamFo, foDir)));
-        const outFo = V3.len(perpFo) > 0.05 ? V3.norm(perpFo) : FO_V;
-        opaque.push({
-          mesh: arrowMesh,
-          model: makeArrowTransform(foPos, foDir, outFo, 0.075),
-          color: [1.0, 0.94, 0.62],
-          spec: 0.45,
-          shininess: 32,
-          emissive: 0.68,
-          rimBoost: 0.24
-        });
+        const addFoArrow = (spline, count, speed, scale, color) => {
+          for (let i = 0; i < count; i++) {
+            const foProg = (i / count + timeSec * speed) % 1;
+            const foF = 0.08 + 0.84 * foProg;
+            const foPos = evalPolyline(spline, foF);
+            const foDir = evalPolylineTangent(spline, foF);
+            const toCamFo = V3.norm(V3.sub(eyePos, foPos));
+            const perpFo = V3.sub(toCamFo, V3.scale(foDir, V3.dot(toCamFo, foDir)));
+            const outFo = V3.len(perpFo) > 0.05 ? V3.norm(perpFo) : pack.foV;
+            opaque.push({
+              mesh: arrowMesh,
+              model: makeArrowTransform(foPos, foDir, outFo, scale),
+              color,
+              spec: 0.45,
+              shininess: 32,
+              emissive: 0.78,
+              rimBoost: 0.24
+            });
+          }
+        };
+        if (isFetal) {
+          addFoArrow(pack.foramenSplineLR, 2, 0.26, 0.095, [1.0, 0.48, 0.32]);
+          addFoArrow(pack.foramenSplineRL, 1, 0.22, 0.070, [0.42, 0.90, 1.0]);
+        } else {
+          addFoArrow(pack.foramenSplineRL, 1, 0.26, 0.075, [1.0, 0.94, 0.62]);
+        }
       }
 
-      if (state.mode === "double") {
+      if (state.mode === "double" || state.mode === "fetal") {
         addFlow(flowSplines.rsvc, 3, 0.26, 0.095, 0.23, [0.82, 0.96, 1.0]);
         addFlow(flowSplines.rscvToRsvc, 2, 0.24, 0.085, 0.17, [0.82, 0.96, 1.0]);
-        addFlow(flowSplines.plsvcToRA, 7, 0.18, 0.115, 0.26, [1.0, 0.88, 0.30]);
+        addFlow(flowSplines.plsvcToRA, 7, 0.18, 0.115, isFetal ? 0.275 : 0.26, [1.0, 0.88, 0.30]);
         addFlow(flowSplines.lscvToPlsvc, 2, 0.24, 0.085, 0.17, [1.0, 0.88, 0.30]);
+        if (isFetal) {
+          addFlow(flowSplines.ductus, 3, 0.22, 0.082, 0.16, [0.76, 0.68, 1.0]);
+        }
       } else if (state.mode === "normal") {
         addFlow(flowSplines.rsvc, 3, 0.26, 0.10, 0.26, [0.82, 0.96, 1.0]);
         addFlow(flowSplines.rscvToRsvc, 2, 0.24, 0.085, 0.17, [0.82, 0.96, 1.0]);
@@ -3032,10 +3226,12 @@
     const activeList = [];
     for (const a of ANNOTATIONS) {
       const el = annoEls.get(a.id);
-      el.pill.textContent = compact ? a.shortTitle : a.title;
+      const txt = getAnnoText(a);
+      const aPos = getAnnoPos(a);
+      el.pill.textContent = compact ? txt.shortTitle : txt.title;
 
       const visibleMode = a.modes.includes(state.mode) &&
-        (!a.requiresBridge || state.mode !== "double" || state.showBridge) &&
+        (!a.requiresBridge || (state.mode !== "double" && state.mode !== "fetal") || state.showBridge) &&
         (!a.internal || state.showSepta);
 
       if (!state.showLabels || !visibleMode) {
@@ -3045,7 +3241,7 @@
         continue;
       }
 
-      const proj = projectToScreen(a.pos, vpMat, w, h);
+      const proj = projectToScreen(aPos, vpMat, w, h);
       if (!proj) {
         el.pill.classList.add("hidden-label");
         el.line.style.display = "none";
@@ -3055,7 +3251,7 @@
 
       // Check whether anchor faces camera relative to heart center (0,0,0)
       const camDir = V3.norm(eyePos);
-      const anchorDot = V3.dot(a.pos, camDir);
+      const anchorDot = V3.dot(aPos, camDir);
       let isFarSide = anchorDot < -0.35 && state.heartAlpha > 0.68;
       if (a.internal) {
         isFarSide = state.heartAlpha > 0.85;
@@ -3085,7 +3281,7 @@
 
     // Simple iterative 2D separation pass so pills never overlap
     const sepX = compact ? 76 : 148;
-    const sepY = compact ? 24 : 28;
+    const sepY = compact ? 26 : 33;
     const iters = compact ? 8 : 5;
     for (let iter = 0; iter < iters; iter++) {
       for (let i = 0; i < activeList.length; i++) {
